@@ -36,7 +36,6 @@
         .card-info { padding: 10px; text-align: center; }
         .card-title { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         
-        /* Botão Favorito no Card */
         .btn-fav-card { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); border: none; color: white; font-size: 20px; padding: 5px; border-radius: 50%; cursor: pointer; z-index: 10; transition: color 0.2s; }
         .btn-fav-card:hover { color: #e50914; }
         .is-fav { color: #e50914; }
@@ -53,26 +52,13 @@
         
         #player-modal { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: #000; z-index: 9999; flex-direction: column; }
         .player-header { padding: 15px 30px; display: flex; justify-content: space-between; position: absolute; top: 0; width: 100%; z-index: 10; background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent); }
-        .video-container { 
-            flex: 1; 
-            display: flex; 
-            justify-content: center; 
-            align-items: center; 
-            position: relative; 
-            width: 100%;
-            height: 100%;
-            overflow: hidden; /* Esconde qualquer rebarba que tente vazar */
-        }
-        video { 
-            width: 100%; 
-            height: 100%; 
-            max-height: 100vh; /* Garante que a altura nunca passe do tamanho da tela */
-            object-fit: contain; /* Trava o vídeo e os controles dentro do espaço visível */
-            outline: none; 
-        }
+        
+        /* Controles do Vídeo ajustados */
+        .video-container { flex: 1; display: flex; justify-content: center; align-items: center; position: relative; width: 100%; height: 100%; overflow: hidden; }
+        video { width: 100%; height: 100%; max-height: 100vh; object-fit: contain; outline: none; }
+        
         .btn-close { background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
 
-        /* Botão Próximo Episódio */
         #next-ep-prompt { display: none; position: absolute; bottom: 20%; right: 10%; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 8px; text-align: center; border: 1px solid #333; }
         #next-ep-prompt button { padding: 10px 20px; background: #e50914; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px; }
     </style>
@@ -93,6 +79,7 @@
 
             <button class="btn-login" onclick="iniciarApp()">Entrar</button>
         </div>
+    </div>
 
     <div id="app-screen">
         <div class="header">
@@ -109,7 +96,9 @@
                 <button class="tab-btn fav-btn" id="btn-fav" onclick="carregarFavoritos()">⭐ Favoritos</button>
             </div>
         </div>
+        
         <div class="grid-container" id="contentGrid"></div>
+        
         <div class="load-more-container" id="loadMoreContainer">
             <button class="btn-load-more" onclick="carregarMais()">Carregar Mais</button>
         </div>
@@ -142,43 +131,32 @@
         let hls; 
         let urlServidor = "", usuario = "", senha = "";
         
-        // Estado da Aplicação
         let listaCompleta = [], listaFiltrada = [], categoriasArray = [];
         let paginaAtual = 1;
         const itensPorPagina = 100;
         let tipoAtual = 'live'; 
-        
-        // Estado dos Favoritos (Recupera do LocalStorage do navegador)
         let meusFavoritos = JSON.parse(localStorage.getItem('iptv_favs')) || [];
-
-        // Estado do Próximo Episódio
-        let filaDeEpisodios = []; // Fila plana com todos os episódios da série
+        let filaDeEpisodios = []; 
         let indiceEpisodioAtual = -1;
 
-        // 1. Carrega os dados salvos assim que a página abre
+        // Recupera dados salvos
         window.onload = () => {
             if (localStorage.getItem('iptv_lembrar') === 'true') {
                 document.getElementById('iptvUrl').value = localStorage.getItem('iptv_url') || '';
                 document.getElementById('iptvUser').value = localStorage.getItem('iptv_user') || '';
                 document.getElementById('iptvPass').value = localStorage.getItem('iptv_pass') || '';
                 document.getElementById('lembrarDados').checked = true;
-                
-                // DICA PRO: Se quiser que o app pule a tela de login e entre direto 
-                // quando os dados estiverem salvos, basta descomentar a linha abaixo:
-                // iniciarApp();
             }
         };
 
-        // 2. Atualiza a função de iniciar o App para salvar as informações
         function iniciarApp() {
             urlServidor = document.getElementById('iptvUrl').value.replace(/\/$/, "");
             usuario = document.getElementById('iptvUser').value;
             senha = document.getElementById('iptvPass').value;
             const lembrar = document.getElementById('lembrarDados').checked;
 
-            if (!urlServidor || !usuario || !senha) return alert("Preencha tudo!");
+            if (!urlServidor || !usuario || !senha) return alert("Preencha todos os campos!");
 
-            // Lógica para salvar ou esquecer os dados
             if (lembrar) {
                 localStorage.setItem('iptv_url', urlServidor);
                 localStorage.setItem('iptv_user', usuario);
@@ -196,6 +174,7 @@
             carregarConteudo('live');
         }
 
+        // Requisição adaptada para rodar no Render (Caminho Relativo)
         async function fazerRequisicao(action, extraParams = "") {
             const url = `/api/conteudo`;
             const body = { url: urlServidor, user: usuario, pass: senha, action };
@@ -205,43 +184,63 @@
             return await res.json();
         }
 
-        // --- 1. LÓGICA DE ABAS E CATEGORIAS ---
+        // Nova lógica com Diagnóstico de Erro
         async function carregarConteudo(type) {
             tipoAtual = type;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(`btn-${type}`).classList.add('active');
             
             const grid = document.getElementById('contentGrid');
-            grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center;">Carregando dados...</div>';
+            grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 50px;">Conectando com o servidor...</div>';
             document.getElementById('categorySelect').innerHTML = '<option value="all">Todas as Categorias</option>';
             document.getElementById('searchInput').value = '';
 
-            // Define quais ações chamar na API baseado na aba
             const actionStream = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
             const actionCategory = type === 'live' ? 'get_live_categories' : (type === 'vod' ? 'get_vod_categories' : 'get_series_categories');
 
             try {
-                // Busca as Categorias e o Conteúdo ao mesmo tempo
                 const [cats, streams] = await Promise.all([
                     fazerRequisicao(actionCategory),
                     fazerRequisicao(actionStream)
                 ]);
 
+                // Verifica se a API retornou erro de permissão/bloqueio
+                if (cats.error || streams.error) {
+                    throw new Error("O IPTV recusou a conexão. Possível bloqueio de IP.");
+                }
+                
+                // Verifica se o provedor retornou algo diferente de uma lista válida
+                if (!Array.isArray(streams)) {
+                    console.log("Resposta recebida do IPTV:", streams);
+                    throw new Error("O servidor não enviou uma lista válida. Verifique a URL, Usuário e Senha.");
+                }
+
                 categoriasArray = cats;
                 listaCompleta = streams;
                 
-                // Preenche o Select de Categorias
                 const select = document.getElementById('categorySelect');
-                cats.forEach(c => {
-                    const opt = document.createElement('option');
-                    opt.value = c.category_id;
-                    opt.innerText = c.category_name;
-                    select.appendChild(opt);
-                });
+                if (Array.isArray(cats)) {
+                    cats.forEach(c => {
+                        const opt = document.createElement('option');
+                        opt.value = c.category_id;
+                        opt.innerText = c.category_name;
+                        select.appendChild(opt);
+                    });
+                }
 
-                filtrarConteudo(); // Filtra e renderiza
+                filtrarConteudo(); 
             } catch (e) {
-                grid.innerHTML = `<div style="grid-column: 1/-1; color: red;">Erro ao carregar do servidor.</div>`;
+                console.error("ERRO COMPLETO:", e);
+                grid.innerHTML = `
+                <div style="grid-column: 1/-1; background: rgba(255,0,0,0.2); padding: 30px; border-radius: 8px; text-align: center; border: 1px solid red; max-width: 600px; margin: 0 auto;">
+                    <h3 style="color: #ff4444; margin-bottom: 10px;">Falha na Conexão</h3>
+                    <p style="font-weight: bold;">${e.message}</p>
+                    <p style="font-size: 13px; margin-top:15px; color:#ccc;">
+                        1. Verifique se o seu provedor bloqueia acesso de servidores em nuvem (Render).<br>
+                        2. Verifique se a URL possui <b>http</b> ou <b>https</b> corretos.<br>
+                        3. Aperte <b>F12</b> e verifique a aba "Console" para mais detalhes do erro.
+                    </p>
+                </div>`;
             }
         }
 
@@ -259,13 +258,10 @@
             renderizarGrade(false);
         }
 
-        // --- 2. LÓGICA DE FAVORITOS ---
         function carregarFavoritos() {
             tipoAtual = 'favorites';
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById('btn-fav').classList.add('active');
-            
-            // Esconde a busca e as categorias (pois favoritos podem misturar TV e Filmes)
             document.getElementById('categorySelect').style.display = 'none';
             
             listaCompleta = meusFavoritos;
@@ -275,19 +271,15 @@
         }
 
         function alternarFavorito(event, itemData, tipoOrigin) {
-            event.stopPropagation(); // Evita que clique no coração abra o vídeo
-            
-            // Cria um identificador único (stream_id para tv/filme, series_id para série)
+            event.stopPropagation(); 
             const idUnico = itemData.stream_id || itemData.series_id;
             const index = meusFavoritos.findIndex(fav => (fav.stream_id || fav.series_id) === idUnico);
 
             if (index > -1) {
-                // Remove dos favoritos
                 meusFavoritos.splice(index, 1);
                 event.target.classList.remove('is-fav');
                 event.target.innerText = '🤍';
             } else {
-                // Adiciona. Guardamos também o 'tipo' original (live, vod, series) para saber como reproduzir depois
                 const itemParaSalvar = { ...itemData, originType: tipoOrigin };
                 meusFavoritos.push(itemParaSalvar);
                 event.target.classList.add('is-fav');
@@ -295,12 +287,9 @@
             }
 
             localStorage.setItem('iptv_favs', JSON.stringify(meusFavoritos));
-            
-            // Se estivermos na aba de favoritos, re-renderiza para o item sumir da tela
             if (tipoAtual === 'favorites') filtrarConteudo();
         }
 
-        // --- RENDERIZAÇÃO E PAGINAÇÃO ---
         function carregarMais() { paginaAtual++; renderizarGrade(true); }
 
         function renderizarGrade(adicionar = false) {
@@ -308,8 +297,6 @@
             if (!adicionar) grid.innerHTML = '';
             
             if (listaFiltrada.length === 0) return grid.innerHTML = '<div style="grid-column: 1/-1;">Nenhum item encontrado.</div>';
-
-            // Restaurar o visual do select caso estejamos saindo da aba favoritos
             if (tipoAtual !== 'favorites') document.getElementById('categorySelect').style.display = 'block';
 
             const inicio = (paginaAtual - 1) * itensPorPagina;
@@ -317,16 +304,13 @@
             const pedaco = listaFiltrada.slice(inicio, fim);
 
             pedaco.forEach(itemData => {
-                // Se for aba de favoritos, precisamos saber de onde ele veio originamente
                 const tipoDoCard = itemData.originType || tipoAtual;
-                
                 const card = document.createElement('div');
                 card.className = 'card';
                 const nome = itemData.name || "Sem Nome";
                 const icone = itemData.stream_icon || itemData.cover || 'https://via.placeholder.com/300x450.png?text=Sem+Imagem';
                 const imgStyle = tipoDoCard === 'live' ? 'aspect-ratio: 16/9; object-fit: contain; background: white;' : '';
 
-                // Verifica se já é favorito
                 const idUnico = itemData.stream_id || itemData.series_id;
                 const isFav = meusFavoritos.some(fav => (fav.stream_id || fav.series_id) === idUnico);
                 const iconeCoração = isFav ? '❤️' : '🤍';
@@ -345,8 +329,6 @@
                         let streamUrl = tipoDoCard === 'live' 
                             ? `${urlServidor}/live/${usuario}/${senha}/${itemData.stream_id}.m3u8`
                             : `${urlServidor}/movie/${usuario}/${senha}/${itemData.stream_id}.${itemData.container_extension || 'mp4'}`;
-                        
-                        // Zera a fila de episódios pois não é uma série
                         filaDeEpisodios = []; 
                         abrirPlayer(streamUrl, nome);
                     }
@@ -357,7 +339,6 @@
             document.getElementById('loadMoreContainer').style.display = fim < listaFiltrada.length ? 'block' : 'none';
         }
 
-        // --- 3. LÓGICA DE SÉRIES E PRÓXIMO EPISÓDIO ---
         async function abrirModalSeries(seriesId, nomeSerie) {
             document.getElementById('series-modal').style.display = 'flex';
             document.getElementById('series-title').innerText = nomeSerie;
@@ -371,7 +352,6 @@
                 const episodiosData = data.episodes;
                 if (!episodiosData || Object.keys(episodiosData).length === 0) return container.innerHTML = '<h3>Sem episódios.</h3>';
 
-                // Limpa a fila e reconstrói plana (todos os episódios em ordem sequencial)
                 filaDeEpisodios = [];
 
                 for (const temp in episodiosData) {
@@ -381,16 +361,8 @@
                     epGrid.className = 'episode-grid';
                     
                     episodiosData[temp].forEach(ep => {
-                        // Adiciona na nossa fila plana global
-                        filaDeEpisodios.push({
-                            ...ep,
-                            season: temp,
-                            seriesName: nomeSerie
-                        });
-                        
-                        // O índice deste episódio na fila recém-formada
+                        filaDeEpisodios.push({ ...ep, season: temp, seriesName: nomeSerie });
                         const meuIndiceNaFila = filaDeEpisodios.length - 1;
-
                         const epCard = document.createElement('div');
                         epCard.className = 'episode-card';
                         epCard.innerHTML = `<strong>Episódio ${ep.episode_num}</strong><br><span style="font-size:12px; color:#aaa;">${ep.title || 'Sem título'}</span>`;
@@ -405,7 +377,6 @@
                     block.appendChild(epGrid);
                     container.appendChild(block);
                 }
-
             } catch (error) {
                 container.innerHTML = '<h3 style="color: red;">Erro ao carregar episódios.</h3>';
             }
@@ -413,14 +384,11 @@
 
         function fecharModalSeries() { document.getElementById('series-modal').style.display = 'none'; }
 
-        // --- PLAYER DE VÍDEO E AUTO-PLAY ---
         function iniciarEpisodioAtual() {
             const ep = filaDeEpisodios[indiceEpisodioAtual];
             const ext = ep.container_extension || 'mp4';
             const epUrl = `${urlServidor}/series/${usuario}/${senha}/${ep.id}.${ext}`;
             const tituloFinal = `${ep.seriesName} - T${ep.season}E${ep.episode_num}`;
-            
-            // Esconde o prompt se estiver visível
             document.getElementById('next-ep-prompt').style.display = 'none';
             abrirPlayer(epUrl, tituloFinal);
         }
@@ -430,13 +398,11 @@
             iniciarEpisodioAtual();
         }
 
-        // Monitora o fim do vídeo (O Evento de Next Episode)
         video.addEventListener('ended', () => {
-            // Verifica se tem uma fila (ou seja, é série) e se tem próximo episódio
             if (filaDeEpisodios.length > 0 && indiceEpisodioAtual < filaDeEpisodios.length - 1) {
                 const proxEp = filaDeEpisodios[indiceEpisodioAtual + 1];
                 document.getElementById('next-ep-title').innerText = `T${proxEp.season}E${proxEp.episode_num}`;
-                document.getElementById('next-ep-prompt').style.display = 'block'; // Mostra a caixinha
+                document.getElementById('next-ep-prompt').style.display = 'block';
             }
         });
 

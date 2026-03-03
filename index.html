@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meu Web Player IPTV Pro</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #141414; color: #fff; }
+        
+        /* TELA DE LOGIN */
+        #login-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #000; }
+        .login-box { background: #1f1f1f; padding: 40px; border-radius: 8px; display: flex; flex-direction: column; gap: 15px; width: 100%; max-width: 400px; }
+        .login-box h2 { text-align: center; margin-bottom: 10px; }
+        input, select { padding: 12px; border-radius: 4px; border: none; background: #333; color: #fff; font-size: 16px; width: 100%; outline: none; }
+        .btn-login { padding: 12px; border: none; border-radius: 4px; background: #e50914; color: white; cursor: pointer; font-weight: bold; font-size: 16px; }
+        
+        /* TELA PRINCIPAL */
+        #app-screen { display: none; flex-direction: column; min-height: 100vh; }
+        .header { background: #000; padding: 20px; text-align: center; position: sticky; top: 0; z-index: 100; }
+        .controls-container { margin-top: 15px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+        .controls-container input { max-width: 300px; }
+        .controls-container select { max-width: 200px; border: 1px solid #444; }
+        
+        .tabs { display: flex; justify-content: center; gap: 15px; margin-top: 15px; flex-wrap: wrap; }
+        .tab-btn { padding: 10px 25px; border: none; background: #333; color: white; cursor: pointer; border-radius: 20px; font-weight: bold; }
+        .tab-btn.active { background: #e50914; }
+        .tab-btn.fav-btn { background: #d4af37; color: black; }
+
+        /* Grade */
+        .grid-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; padding: 30px; }
+        .card { background: #222; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative; transition: transform 0.2s; }
+        .card:hover { transform: scale(1.05); }
+        .card img { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: #111; }
+        .card-info { padding: 10px; text-align: center; }
+        .card-title { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        
+        /* Botão Favorito no Card */
+        .btn-fav-card { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); border: none; color: white; font-size: 20px; padding: 5px; border-radius: 50%; cursor: pointer; z-index: 10; transition: color 0.2s; }
+        .btn-fav-card:hover { color: #e50914; }
+        .is-fav { color: #e50914; }
+
+        .load-more-container { text-align: center; padding: 20px; display: none; }
+        .btn-load-more { padding: 12px 30px; background: transparent; border: 2px solid #555; color: white; border-radius: 25px; cursor: pointer; }
+
+        /* MODAIS */
+        #series-modal { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.95); z-index: 9000; flex-direction: column; overflow-y: auto; padding: 30px; }
+        .series-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #333; padding-bottom: 15px; }
+        .episode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px; margin-top: 15px; }
+        .episode-card { background: #222; padding: 15px; border-radius: 6px; cursor: pointer; border-left: 4px solid #444; }
+        .episode-card:hover { border-left-color: #e50914; }
+        
+        #player-modal { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: #000; z-index: 9999; flex-direction: column; }
+        .player-header { padding: 15px 30px; display: flex; justify-content: space-between; position: absolute; top: 0; width: 100%; z-index: 10; background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent); }
+        .video-container { 
+            flex: 1; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            position: relative; 
+            width: 100%;
+            height: 100%;
+            overflow: hidden; /* Esconde qualquer rebarba que tente vazar */
+        }
+        video { 
+            width: 100%; 
+            height: 100%; 
+            max-height: 100vh; /* Garante que a altura nunca passe do tamanho da tela */
+            object-fit: contain; /* Trava o vídeo e os controles dentro do espaço visível */
+            outline: none; 
+        }
+        .btn-close { background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+
+        /* Botão Próximo Episódio */
+        #next-ep-prompt { display: none; position: absolute; bottom: 20%; right: 10%; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 8px; text-align: center; border: 1px solid #333; }
+        #next-ep-prompt button { padding: 10px 20px; background: #e50914; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen">
+        <div class="login-box">
+            <h2>IPTV Player Pro</h2>
+            <input type="text" id="iptvUrl" placeholder="URL (ex: http://site:80)">
+            <input type="text" id="iptvUser" placeholder="Usuário">
+            <input type="password" id="iptvPass" placeholder="Senha">
+            
+            <div style="display: flex; align-items: center; gap: 10px; color: #aaa; font-size: 14px; margin-bottom: 5px;">
+                <input type="checkbox" id="lembrarDados" style="width: auto; cursor: pointer;"> 
+                <label for="lembrarDados" style="cursor: pointer;">Lembrar meus dados</label>
+            </div>
+
+            <button class="btn-login" onclick="iniciarApp()">Entrar</button>
+        </div>
+
+    <div id="app-screen">
+        <div class="header">
+            <div class="controls-container">
+                <input type="text" id="searchInput" placeholder="Buscar..." onkeyup="filtrarConteudo()">
+                <select id="categorySelect" onchange="filtrarConteudo()">
+                    <option value="all">Todas as Categorias</option>
+                </select>
+            </div>
+            <div class="tabs">
+                <button class="tab-btn active" id="btn-live" onclick="carregarConteudo('live')">TV ao Vivo</button>
+                <button class="tab-btn" id="btn-vod" onclick="carregarConteudo('vod')">Filmes</button>
+                <button class="tab-btn" id="btn-series" onclick="carregarConteudo('series')">Séries</button>
+                <button class="tab-btn fav-btn" id="btn-fav" onclick="carregarFavoritos()">⭐ Favoritos</button>
+            </div>
+        </div>
+        <div class="grid-container" id="contentGrid"></div>
+        <div class="load-more-container" id="loadMoreContainer">
+            <button class="btn-load-more" onclick="carregarMais()">Carregar Mais</button>
+        </div>
+    </div>
+
+    <div id="series-modal">
+        <div class="series-header">
+            <h2 id="series-title">Episódios</h2>
+            <button class="btn-close" onclick="fecharModalSeries()">Fechar</button>
+        </div>
+        <div id="series-content"></div>
+    </div>
+
+    <div id="player-modal">
+        <div class="player-header">
+            <h3 id="player-title">Assistindo...</h3>
+            <button class="btn-close" onclick="fecharPlayer()">Voltar</button>
+        </div>
+        <div class="video-container">
+            <video id="videoPlayer" controls></video>
+            <div id="next-ep-prompt">
+                <p>Próximo: <span id="next-ep-title"></span></p>
+                <button onclick="tocarProximoEpisodio()">Assistir Agora</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('videoPlayer');
+        let hls; 
+        let urlServidor = "", usuario = "", senha = "";
+        
+        // Estado da Aplicação
+        let listaCompleta = [], listaFiltrada = [], categoriasArray = [];
+        let paginaAtual = 1;
+        const itensPorPagina = 100;
+        let tipoAtual = 'live'; 
+        
+        // Estado dos Favoritos (Recupera do LocalStorage do navegador)
+        let meusFavoritos = JSON.parse(localStorage.getItem('iptv_favs')) || [];
+
+        // Estado do Próximo Episódio
+        let filaDeEpisodios = []; // Fila plana com todos os episódios da série
+        let indiceEpisodioAtual = -1;
+
+        // 1. Carrega os dados salvos assim que a página abre
+        window.onload = () => {
+            if (localStorage.getItem('iptv_lembrar') === 'true') {
+                document.getElementById('iptvUrl').value = localStorage.getItem('iptv_url') || '';
+                document.getElementById('iptvUser').value = localStorage.getItem('iptv_user') || '';
+                document.getElementById('iptvPass').value = localStorage.getItem('iptv_pass') || '';
+                document.getElementById('lembrarDados').checked = true;
+                
+                // DICA PRO: Se quiser que o app pule a tela de login e entre direto 
+                // quando os dados estiverem salvos, basta descomentar a linha abaixo:
+                // iniciarApp();
+            }
+        };
+
+        // 2. Atualiza a função de iniciar o App para salvar as informações
+        function iniciarApp() {
+            urlServidor = document.getElementById('iptvUrl').value.replace(/\/$/, "");
+            usuario = document.getElementById('iptvUser').value;
+            senha = document.getElementById('iptvPass').value;
+            const lembrar = document.getElementById('lembrarDados').checked;
+
+            if (!urlServidor || !usuario || !senha) return alert("Preencha tudo!");
+
+            // Lógica para salvar ou esquecer os dados
+            if (lembrar) {
+                localStorage.setItem('iptv_url', urlServidor);
+                localStorage.setItem('iptv_user', usuario);
+                localStorage.setItem('iptv_pass', senha);
+                localStorage.setItem('iptv_lembrar', 'true');
+            } else {
+                localStorage.removeItem('iptv_url');
+                localStorage.removeItem('iptv_user');
+                localStorage.removeItem('iptv_pass');
+                localStorage.setItem('iptv_lembrar', 'false');
+            }
+
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('app-screen').style.display = 'flex';
+            carregarConteudo('live');
+        }
+
+        async function fazerRequisicao(action, extraParams = "") {
+            const url = `/api/conteudo`;
+            const body = { url: urlServidor, user: usuario, pass: senha, action };
+            if (extraParams) Object.assign(body, extraParams);
+            
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return await res.json();
+        }
+
+        // --- 1. LÓGICA DE ABAS E CATEGORIAS ---
+        async function carregarConteudo(type) {
+            tipoAtual = type;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`btn-${type}`).classList.add('active');
+            
+            const grid = document.getElementById('contentGrid');
+            grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center;">Carregando dados...</div>';
+            document.getElementById('categorySelect').innerHTML = '<option value="all">Todas as Categorias</option>';
+            document.getElementById('searchInput').value = '';
+
+            // Define quais ações chamar na API baseado na aba
+            const actionStream = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
+            const actionCategory = type === 'live' ? 'get_live_categories' : (type === 'vod' ? 'get_vod_categories' : 'get_series_categories');
+
+            try {
+                // Busca as Categorias e o Conteúdo ao mesmo tempo
+                const [cats, streams] = await Promise.all([
+                    fazerRequisicao(actionCategory),
+                    fazerRequisicao(actionStream)
+                ]);
+
+                categoriasArray = cats;
+                listaCompleta = streams;
+                
+                // Preenche o Select de Categorias
+                const select = document.getElementById('categorySelect');
+                cats.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.category_id;
+                    opt.innerText = c.category_name;
+                    select.appendChild(opt);
+                });
+
+                filtrarConteudo(); // Filtra e renderiza
+            } catch (e) {
+                grid.innerHTML = `<div style="grid-column: 1/-1; color: red;">Erro ao carregar do servidor.</div>`;
+            }
+        }
+
+        function filtrarConteudo() {
+            const termo = document.getElementById('searchInput').value.toLowerCase();
+            const catId = document.getElementById('categorySelect').value;
+
+            listaFiltrada = listaCompleta.filter(item => {
+                const bateNome = (item.name || "").toLowerCase().includes(termo);
+                const bateCat = catId === "all" || String(item.category_id) === String(catId);
+                return bateNome && bateCat;
+            });
+
+            paginaAtual = 1;
+            renderizarGrade(false);
+        }
+
+        // --- 2. LÓGICA DE FAVORITOS ---
+        function carregarFavoritos() {
+            tipoAtual = 'favorites';
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-fav').classList.add('active');
+            
+            // Esconde a busca e as categorias (pois favoritos podem misturar TV e Filmes)
+            document.getElementById('categorySelect').style.display = 'none';
+            
+            listaCompleta = meusFavoritos;
+            listaFiltrada = meusFavoritos;
+            paginaAtual = 1;
+            renderizarGrade(false);
+        }
+
+        function alternarFavorito(event, itemData, tipoOrigin) {
+            event.stopPropagation(); // Evita que clique no coração abra o vídeo
+            
+            // Cria um identificador único (stream_id para tv/filme, series_id para série)
+            const idUnico = itemData.stream_id || itemData.series_id;
+            const index = meusFavoritos.findIndex(fav => (fav.stream_id || fav.series_id) === idUnico);
+
+            if (index > -1) {
+                // Remove dos favoritos
+                meusFavoritos.splice(index, 1);
+                event.target.classList.remove('is-fav');
+                event.target.innerText = '🤍';
+            } else {
+                // Adiciona. Guardamos também o 'tipo' original (live, vod, series) para saber como reproduzir depois
+                const itemParaSalvar = { ...itemData, originType: tipoOrigin };
+                meusFavoritos.push(itemParaSalvar);
+                event.target.classList.add('is-fav');
+                event.target.innerText = '❤️';
+            }
+
+            localStorage.setItem('iptv_favs', JSON.stringify(meusFavoritos));
+            
+            // Se estivermos na aba de favoritos, re-renderiza para o item sumir da tela
+            if (tipoAtual === 'favorites') filtrarConteudo();
+        }
+
+        // --- RENDERIZAÇÃO E PAGINAÇÃO ---
+        function carregarMais() { paginaAtual++; renderizarGrade(true); }
+
+        function renderizarGrade(adicionar = false) {
+            const grid = document.getElementById('contentGrid');
+            if (!adicionar) grid.innerHTML = '';
+            
+            if (listaFiltrada.length === 0) return grid.innerHTML = '<div style="grid-column: 1/-1;">Nenhum item encontrado.</div>';
+
+            // Restaurar o visual do select caso estejamos saindo da aba favoritos
+            if (tipoAtual !== 'favorites') document.getElementById('categorySelect').style.display = 'block';
+
+            const inicio = (paginaAtual - 1) * itensPorPagina;
+            const fim = inicio + itensPorPagina;
+            const pedaco = listaFiltrada.slice(inicio, fim);
+
+            pedaco.forEach(itemData => {
+                // Se for aba de favoritos, precisamos saber de onde ele veio originamente
+                const tipoDoCard = itemData.originType || tipoAtual;
+                
+                const card = document.createElement('div');
+                card.className = 'card';
+                const nome = itemData.name || "Sem Nome";
+                const icone = itemData.stream_icon || itemData.cover || 'https://via.placeholder.com/300x450.png?text=Sem+Imagem';
+                const imgStyle = tipoDoCard === 'live' ? 'aspect-ratio: 16/9; object-fit: contain; background: white;' : '';
+
+                // Verifica se já é favorito
+                const idUnico = itemData.stream_id || itemData.series_id;
+                const isFav = meusFavoritos.some(fav => (fav.stream_id || fav.series_id) === idUnico);
+                const iconeCoração = isFav ? '❤️' : '🤍';
+                const classeCoracao = isFav ? 'btn-fav-card is-fav' : 'btn-fav-card';
+
+                card.innerHTML = `
+                    <button class="${classeCoracao}" onclick="alternarFavorito(event, ${JSON.stringify(itemData).replace(/"/g, '&quot;')}, '${tipoDoCard}')">${iconeCoração}</button>
+                    <img src="${icone}" style="${imgStyle}" loading="lazy" onerror="this.src='https://via.placeholder.com/300x450.png?text=Erro'">
+                    <div class="card-info"><div class="card-title">${nome}</div></div>
+                `;
+                
+                card.onclick = () => {
+                    if (tipoDoCard === 'series') {
+                        abrirModalSeries(itemData.series_id, nome);
+                    } else {
+                        let streamUrl = tipoDoCard === 'live' 
+                            ? `${urlServidor}/live/${usuario}/${senha}/${itemData.stream_id}.m3u8`
+                            : `${urlServidor}/movie/${usuario}/${senha}/${itemData.stream_id}.${itemData.container_extension || 'mp4'}`;
+                        
+                        // Zera a fila de episódios pois não é uma série
+                        filaDeEpisodios = []; 
+                        abrirPlayer(streamUrl, nome);
+                    }
+                };
+                grid.appendChild(card);
+            });
+
+            document.getElementById('loadMoreContainer').style.display = fim < listaFiltrada.length ? 'block' : 'none';
+        }
+
+        // --- 3. LÓGICA DE SÉRIES E PRÓXIMO EPISÓDIO ---
+        async function abrirModalSeries(seriesId, nomeSerie) {
+            document.getElementById('series-modal').style.display = 'flex';
+            document.getElementById('series-title').innerText = nomeSerie;
+            const container = document.getElementById('series-content');
+            container.innerHTML = '<h3 style="text-align:center;">Buscando episódios...</h3>';
+
+            try {
+                const data = await fazerRequisicao('get_series_info', { series_id: seriesId });
+                container.innerHTML = ''; 
+                
+                const episodiosData = data.episodes;
+                if (!episodiosData || Object.keys(episodiosData).length === 0) return container.innerHTML = '<h3>Sem episódios.</h3>';
+
+                // Limpa a fila e reconstrói plana (todos os episódios em ordem sequencial)
+                filaDeEpisodios = [];
+
+                for (const temp in episodiosData) {
+                    const block = document.createElement('div');
+                    block.innerHTML = `<h3 style="color:#e50914; margin-top:20px;">Temporada ${temp}</h3>`;
+                    const epGrid = document.createElement('div');
+                    epGrid.className = 'episode-grid';
+                    
+                    episodiosData[temp].forEach(ep => {
+                        // Adiciona na nossa fila plana global
+                        filaDeEpisodios.push({
+                            ...ep,
+                            season: temp,
+                            seriesName: nomeSerie
+                        });
+                        
+                        // O índice deste episódio na fila recém-formada
+                        const meuIndiceNaFila = filaDeEpisodios.length - 1;
+
+                        const epCard = document.createElement('div');
+                        epCard.className = 'episode-card';
+                        epCard.innerHTML = `<strong>Episódio ${ep.episode_num}</strong><br><span style="font-size:12px; color:#aaa;">${ep.title || 'Sem título'}</span>`;
+                        
+                        epCard.onclick = () => {
+                            indiceEpisodioAtual = meuIndiceNaFila;
+                            iniciarEpisodioAtual();
+                        };
+                        epGrid.appendChild(epCard);
+                    });
+
+                    block.appendChild(epGrid);
+                    container.appendChild(block);
+                }
+
+            } catch (error) {
+                container.innerHTML = '<h3 style="color: red;">Erro ao carregar episódios.</h3>';
+            }
+        }
+
+        function fecharModalSeries() { document.getElementById('series-modal').style.display = 'none'; }
+
+        // --- PLAYER DE VÍDEO E AUTO-PLAY ---
+        function iniciarEpisodioAtual() {
+            const ep = filaDeEpisodios[indiceEpisodioAtual];
+            const ext = ep.container_extension || 'mp4';
+            const epUrl = `${urlServidor}/series/${usuario}/${senha}/${ep.id}.${ext}`;
+            const tituloFinal = `${ep.seriesName} - T${ep.season}E${ep.episode_num}`;
+            
+            // Esconde o prompt se estiver visível
+            document.getElementById('next-ep-prompt').style.display = 'none';
+            abrirPlayer(epUrl, tituloFinal);
+        }
+
+        function tocarProximoEpisodio() {
+            indiceEpisodioAtual++;
+            iniciarEpisodioAtual();
+        }
+
+        // Monitora o fim do vídeo (O Evento de Next Episode)
+        video.addEventListener('ended', () => {
+            // Verifica se tem uma fila (ou seja, é série) e se tem próximo episódio
+            if (filaDeEpisodios.length > 0 && indiceEpisodioAtual < filaDeEpisodios.length - 1) {
+                const proxEp = filaDeEpisodios[indiceEpisodioAtual + 1];
+                document.getElementById('next-ep-title').innerText = `T${proxEp.season}E${proxEp.episode_num}`;
+                document.getElementById('next-ep-prompt').style.display = 'block'; // Mostra a caixinha
+            }
+        });
+
+        function abrirPlayer(url, titulo) {
+            document.getElementById('player-modal').style.display = 'flex';
+            document.getElementById('player-title').innerText = titulo;
+            if (hls) hls.destroy(); 
+            
+            const isVideoComum = url.includes('.mp4') || url.includes('.mkv') || url.includes('.avi');
+            if (isVideoComum) {
+                video.src = url;
+                video.play();
+            } else if (Hls.isSupported()) {
+                hls = new Hls();
+                hls.loadSource(url);
+                hls.attachMedia(video);
+                hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = url;
+                video.play();
+            }
+        }
+
+        function fecharPlayer() {
+            document.getElementById('player-modal').style.display = 'none';
+            document.getElementById('next-ep-prompt').style.display = 'none';
+            video.pause();
+            video.src = "";
+            if (hls) hls.destroy();
+        }
+    </script>
+</body>
+</html>
